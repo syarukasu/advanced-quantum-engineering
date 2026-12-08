@@ -34,7 +34,7 @@ public final class AqePhysicalExecution {
         var version = ModList.get().getModContainerById(BigCraftingIntegration.ACO_MODID)
                 .orElseThrow().getModInfo().getVersion();
         if (version.getMajorVersion() < 2) return null;
-        // ACO 2 with big orders (API v4) has no exact physical execution: its windows are plain jobs.
+        // ACO with unified jobs (API v5) has no exact physical execution: it runs its own jobs.
         if (!available()) return null;
         try {
             Class<?> engine = Class.forName("com.syaru.ae2craftingoptimizer.api.big.BigCraftingEngineApi");
@@ -57,7 +57,7 @@ public final class AqePhysicalExecution {
         }
     }
 
-    /** Whether ACO's exact physical execution API (ACO 2 before big orders) is installed. */
+    /** Whether ACO's exact physical execution API (ACO 2.0 before unified jobs) is installed. */
     public static boolean available() {
         try {
             Class.forName("com.syaru.ae2craftingoptimizer.api.big.BigCraftingEngineApi", false,

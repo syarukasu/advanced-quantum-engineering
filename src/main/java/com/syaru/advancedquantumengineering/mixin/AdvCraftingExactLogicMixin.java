@@ -63,9 +63,9 @@ public abstract class AdvCraftingExactLogicMixin implements AqeExactCpuAccess {
         if (!aqe$hasPhysicalExecution()) return;
         ci.cancel();
         if (aqe$obsolete) {
-            // An exact job of ACO 1.x/2.0 under ACO 2 big orders: not migrated, it ends as cancelled.
+            // An exact job of ACO 1.x/2.0 under ACO unified jobs: not migrated, it ends as cancelled.
             aqe$obsolete = false;
-            AdvancedQuantumEngineering.LOGGER.warn("AQE exact job from an older ACO is cancelled: ACO 2 does not migrate it");
+            AdvancedQuantumEngineering.LOGGER.warn("AQE exact job from an older ACO is cancelled: ACO's unified jobs do not migrate it");
             finishJob(false);
             cpu.updateOutput(null);
             cpu.deactivate();
@@ -172,7 +172,7 @@ public abstract class AdvCraftingExactLogicMixin implements AqeExactCpuAccess {
                 aqe$refreshStatus();
             } catch (RuntimeException | LinkageError failure) {
                 aqe$physical = null;
-                aqe$obsolete = BigCraftingIntegration.isAcoBigOrdersActive() && !AqePhysicalExecution.available();
+                aqe$obsolete = BigCraftingIntegration.isAcoUnifiedJobsActive() && !AqePhysicalExecution.available();
                 if (!aqe$obsolete) {
                     AdvancedQuantumEngineering.LOGGER.error("AQE exact job is paused; its saved transaction is retained", failure);
                 }

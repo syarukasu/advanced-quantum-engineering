@@ -13,7 +13,7 @@ import com.syaru.advancedquantumengineering.integration.AQERevisionMetrics;
 import com.syaru.advancedquantumengineering.integration.AQEHostOwnerToken;
 import com.syaru.advancedquantumengineering.integration.AQEHostRegistration;
 import com.syaru.advancedquantumengineering.integration.AqePhysicalExecution;
-import com.syaru.advancedquantumengineering.integration.AcoBigOrders;
+import com.syaru.advancedquantumengineering.integration.AcoUnifiedJobs;
 import com.syaru.advancedquantumengineering.integration.AqeExactCpuAccess;
 import appeng.crafting.CraftingPlan;
 import appeng.crafting.execution.CraftingSubmitResult;
@@ -320,11 +320,11 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
             available = BigInteger.ZERO;
         }
         long standardJobsLong = hostSnapshot == null ? activeCpus.size() : hostSnapshot.standardJobCount();
-        // ACO 2 big orders run their windows as ordinary sub-CPU jobs: count the orders as big jobs
-        // and leave their running window out of the ordinary count.
+        // An ACO unified job runs on the whole quantum computer, outside its sub-CPUs: it is a big job
+        // and never part of the ordinary count.
         long bigJobsLong = (hostSnapshot == null ? 0L : hostSnapshot.bigJobCount()) + aqe$ownExactJobs
-                + AcoBigOrders.count(this);
-        standardJobsLong = Math.max(0L, standardJobsLong - aqe$ownExactJobs - AcoBigOrders.windows(this));
+                + AcoUnifiedJobs.jobsOn(this);
+        standardJobsLong = Math.max(0L, standardJobsLong - aqe$ownExactJobs);
         int bigJobs = clampDisplayCount(bigJobsLong);
         // ACO子WindowはBig親Jobの内部実装なので、通常Job件数との二重表示から除外する。
         long combinedJobs = safeDisplayAdd(Math.max(0L, standardJobsLong), bigJobsLong);
