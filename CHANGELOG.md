@@ -16,6 +16,9 @@
   Computer as a BigInteger job. Saved ACO 1.x host state is dropped and
   in-flight exact jobs end as cancelled; they are not migrated. ACO's earlier
   big order API v4 is no longer read.
+- The optional ACO range is now `[1.3.0,4.0.0)` so that ACO 3.x, the generation
+  that carries the unified job API v5, loads with AQE. ACO's planning API v5 is
+  asynchronous only; AQE does not plan through it.
 
 ## [2.2.7] - 2026-08-20
 

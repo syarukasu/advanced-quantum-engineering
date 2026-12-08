@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class OptionalAcoMetadataTest {
     @Test
     void runtimeContractMatchesOptionalDependencyMetadata() throws IOException {
-        assertEquals("[1.3.0,3.0.0)", BigCraftingIntegration.SUPPORTED_ACO_VERSION_RANGE);
+        assertEquals("[1.3.0,4.0.0)", BigCraftingIntegration.SUPPORTED_ACO_VERSION_RANGE);
 
         String metadata;
         try (InputStream input = getClass().getClassLoader()
@@ -31,7 +31,7 @@ class OptionalAcoMetadataTest {
                         + BigCraftingIntegration.SUPPORTED_ACO_VERSION_RANGE + "\""),
                 "runtime and metadata compatibility ranges must stay aligned");
         assertTrue(
-                metadata.contains("ACO BigInteger API v3-compatible 1.x and 2.x releases"),
+                metadata.contains("ACO BigInteger API v3-compatible 1.x and 2.x releases and ACO 3.x unified jobs"),
                 "mod description must advertise the supported optional ACO generations");
     }
 }
