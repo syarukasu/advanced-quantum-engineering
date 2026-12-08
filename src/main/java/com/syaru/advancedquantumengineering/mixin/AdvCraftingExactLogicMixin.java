@@ -7,6 +7,7 @@ import appeng.api.stacks.KeyCounter;
 import appeng.me.service.CraftingService;
 import com.syaru.advancedquantumengineering.AdvancedQuantumEngineering;
 import com.syaru.advancedquantumengineering.integration.AqeExactCpuAccess;
+import com.syaru.advancedquantumengineering.integration.BigCraftingIntegration;
 import com.syaru.advancedquantumengineering.integration.AqePhysicalExecution;
 import com.syaru.advancedquantumengineering.integration.AqeExecutionProgress;
 import java.math.BigInteger;
@@ -35,6 +36,7 @@ public abstract class AdvCraftingExactLogicMixin implements AqeExactCpuAccess {
     @Unique private BigInteger aqe$reservation;
     @Unique private AqePhysicalExecution aqe$physical;
     @Unique private CompoundTag aqe$saved;
+    @Unique private boolean aqe$obsolete;
     @Unique private AqeExecutionProgress aqe$progress;
     @Unique private String aqe$lastState;
     @Unique private Map<AEKey, BigInteger> aqe$stored = Map.of();
@@ -60,6 +62,15 @@ public abstract class AdvCraftingExactLogicMixin implements AqeExactCpuAccess {
     private void aqe$advanceExactJob(IEnergyService energy, CraftingService crafting, CallbackInfo ci) {
         if (!aqe$hasPhysicalExecution()) return;
         ci.cancel();
+        if (aqe$obsolete) {
+            // An exact job of ACO 1.x/2.0 under ACO 2 big orders: not migrated, it ends as cancelled.
+            aqe$obsolete = false;
+            AdvancedQuantumEngineering.LOGGER.warn("AQE exact job from an older ACO is cancelled: ACO 2 does not migrate it");
+            finishJob(false);
+            cpu.updateOutput(null);
+            cpu.deactivate();
+            return;
+        }
         if (aqe$physical == null || !cpu.isActive() || cpu.getGrid() == null) return;
         var link = getLastLink();
         if (link != null && link.isCanceled()) aqe$physical.cancel();
@@ -161,7 +172,10 @@ public abstract class AdvCraftingExactLogicMixin implements AqeExactCpuAccess {
                 aqe$refreshStatus();
             } catch (RuntimeException | LinkageError failure) {
                 aqe$physical = null;
-                AdvancedQuantumEngineering.LOGGER.error("AQE exact job is paused; its saved transaction is retained", failure);
+                aqe$obsolete = BigCraftingIntegration.isAcoBigOrdersActive() && !AqePhysicalExecution.available();
+                if (!aqe$obsolete) {
+                    AdvancedQuantumEngineering.LOGGER.error("AQE exact job is paused; its saved transaction is retained", failure);
+                }
             }
         }
     }

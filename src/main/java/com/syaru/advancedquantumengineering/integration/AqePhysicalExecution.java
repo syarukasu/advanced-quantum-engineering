@@ -34,6 +34,8 @@ public final class AqePhysicalExecution {
         var version = ModList.get().getModContainerById(BigCraftingIntegration.ACO_MODID)
                 .orElseThrow().getModInfo().getVersion();
         if (version.getMajorVersion() < 2) return null;
+        // ACO 2 with big orders (API v4) has no exact physical execution: its windows are plain jobs.
+        if (!available()) return null;
         try {
             Class<?> engine = Class.forName("com.syaru.ae2craftingoptimizer.api.big.BigCraftingEngineApi");
             Optional<?> view = (Optional<?>) call(engine.getMethod("inspectBigIntegerPlan", ICraftingPlan.class),
@@ -52,6 +54,18 @@ public final class AqePhysicalExecution {
             return new Submission(bytes, new AqePhysicalExecution(prepared));
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException("AQE requires the ACO physical execution API for wide jobs", failure);
+        }
+    }
+
+    /** Whether ACO's exact physical execution API (ACO 2 before big orders) is installed. */
+    public static boolean available() {
+        try {
+            Class.forName("com.syaru.ae2craftingoptimizer.api.big.BigCraftingEngineApi", false,
+                    AqePhysicalExecution.class.getClassLoader());
+            Class.forName(API, false, AqePhysicalExecution.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException | LinkageError absent) {
+            return false;
         }
     }
 

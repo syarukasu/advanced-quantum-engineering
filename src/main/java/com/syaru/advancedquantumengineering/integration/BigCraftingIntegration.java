@@ -17,6 +17,7 @@ public final class BigCraftingIntegration {
 
     private static volatile boolean initialized;
     private static volatile boolean acoBackendSelected;
+    private static volatile boolean acoBigOrders;
     private static volatile AQEBigCraftingBackend backend = new LocalBackend();
 
     private BigCraftingIntegration() {
@@ -36,6 +37,18 @@ public final class BigCraftingIntegration {
         String installed = ModList.get().getModContainerById(ACO_MODID)
                 .map(container -> container.getModInfo().getVersion().toString())
                 .orElse("unknown");
+        if (AcoBigOrders.available()) {
+            // ACO 2 runs big orders itself as long-sized jobs on the quantum computer; the
+            // BigInteger API v3 of ACO 1.x is gone and AQE keeps its local capacity host.
+            acoBigOrders = true;
+            AdvancedQuantumEngineering.LOGGER.info(
+                    "Detected ACO {} with big order API v{}; AQE uses its local capacity host and "
+                            + "shows ACO's big orders on the quantum computer",
+                    installed,
+                    AcoBigOrders.apiVersion());
+            return;
+        }
+
         // Forge enforces the optional dependency range from mods.toml when ACO is present.
         // The adapter additionally verifies API_VERSION and every reflected method below.
         AdvancedQuantumEngineering.LOGGER.info(
@@ -91,6 +104,14 @@ public final class BigCraftingIntegration {
             // Keep fail-fast initialization inside the restore boundary so a
             // bad optional API cannot abort a block entity carrying opaque NBT.
             initialize();
+            if (acoBigOrders && !safeSaved.isEmpty()) {
+                // State of the ACO 1.x backend is not migrated to ACO 2: drop it so the cluster's
+                // capacity is free again instead of being held by a paused host.
+                AdvancedQuantumEngineering.LOGGER.warn(
+                        "Dropping saved ACO 1.x big crafting state (backend={}); ACO 2 does not migrate it",
+                        AQEBigCraftingHostState.safeBackendHint(safeSaved));
+                return backend.create(lifecycleOwner, backendRegistryOwner, physicalCapacity, new CompoundTag());
+            }
             if (!safeSaved.isEmpty() && (!acoBackendSelected || !backend.isAvailable())) {
                 return pausedHost(
                         physicalCapacity,
@@ -124,6 +145,12 @@ public final class BigCraftingIntegration {
         } catch (RuntimeException | LinkageError failure) {
             return false;
         }
+    }
+
+    /** Whether ACO 2 runs big orders (API v4 and later) on quantum computers. */
+    public static boolean isAcoBigOrdersActive() {
+        initialize();
+        return acoBigOrders;
     }
 
     public static String backendId() {

@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- AQE no longer stops loading with ACO 2's rebuilt big orders (API v4), which
+  removed the BigInteger host API v3 and the physical execution API. Jobs
+  submitted to the Quantum Computer no longer fail as incomplete plans when
+  those APIs are absent.
+
+### Changed
+
+- With ACO big order API v4, AQE keeps its local capacity host and shows ACO's
+  big orders on the Quantum Computer. Saved ACO 1.x host state is dropped and
+  in-flight exact jobs end as cancelled; they are not migrated.
+
 ## [2.2.7] - 2026-08-20
 
 ### Fixed
