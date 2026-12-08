@@ -13,6 +13,7 @@ final class LocalBigCraftingHost implements AQEBigCraftingHost {
 
     private BigInteger physicalCapacity;
     private BigInteger standardReserved = BigInteger.ZERO;
+    private long standardJobCount;
     private final BigInteger deferredBackendReserved;
     private final CompoundTag deferredState;
 
@@ -41,6 +42,12 @@ final class LocalBigCraftingHost implements AQEBigCraftingHost {
             total = checked(total.add(amount), "standard reservation total");
         }
         standardReserved = total;
+        standardJobCount = standardJobReservations.size();
+    }
+
+    @Override
+    public synchronized long standardJobCount() {
+        return standardJobCount;
     }
 
     @Override
