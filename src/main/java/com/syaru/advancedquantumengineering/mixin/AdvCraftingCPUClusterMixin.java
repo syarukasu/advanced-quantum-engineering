@@ -329,8 +329,9 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
             used = total;
             available = BigInteger.ZERO;
         }
-        // ACO's unified jobs run beside the sub-CPUs, not on one: each is a big job and never part of the
-        // ordinary count, which then is the sub-CPUs at work.
+        // ACO's orders run beside the sub-CPUs, not on one: each is a big job and never part of the
+        // ordinary count, which then is the sub-CPUs at work. A standard craft that ACO runs on its engine
+        // keeps its sub-CPU (and that sub-CPU's storage), so it is counted here once, as ordinary.
         long standardJobsLong = AQEDisplayJobCounts.standard(hostSnapshot, activeCpus.size(),
                 BigCraftingIntegration.isAcoUnifiedJobsActive(), aqe$ownExactJobs);
         long bigJobsLong = AQEDisplayJobCounts.big(hostSnapshot, aqe$ownExactJobs,
