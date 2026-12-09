@@ -15,6 +15,7 @@ import com.syaru.advancedquantumengineering.integration.AQEHostOwnerToken;
 import com.syaru.advancedquantumengineering.integration.AQEHostRegistration;
 import com.syaru.advancedquantumengineering.integration.AqePhysicalExecution;
 import com.syaru.advancedquantumengineering.integration.AcoUnifiedJobs;
+import com.syaru.advancedquantumengineering.integration.BidirectionalClusterAccountant;
 import com.syaru.advancedquantumengineering.integration.AqeExactCpuAccess;
 import appeng.crafting.CraftingPlan;
 import appeng.crafting.execution.CraftingSubmitResult;
@@ -157,6 +158,14 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
 
     @Unique
     private int aqe$ownExactJobs;
+
+    /** Merges the sub-CPU reservations with ACO's unified jobs (API v5), each job id once. */
+    @Unique
+    private final BidirectionalClusterAccountant aqe$accountant = new BidirectionalClusterAccountant();
+
+    /** ACO's reservations at the last reconcile: a change (a job submitted or ended) reconciles again. */
+    @Unique
+    private Map<UUID, BigInteger> aqe$reconciledAcoReservations = Map.of();
 
     @Inject(method = "submitJob", at = @At("HEAD"), cancellable = true)
     private void aqe$prepareExactSubmission(IGrid grid, ICraftingPlan plan, IActionSource source,
@@ -320,11 +329,12 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
             used = total;
             available = BigInteger.ZERO;
         }
-        // An ACO unified job runs on the whole quantum computer, outside its sub-CPUs: it is a big job
-        // and never part of the ordinary count, which then is the sub-CPUs at work.
+        // ACO's unified jobs run beside the sub-CPUs, not on one: each is a big job and never part of the
+        // ordinary count, which then is the sub-CPUs at work.
         long standardJobsLong = AQEDisplayJobCounts.standard(hostSnapshot, activeCpus.size(),
                 BigCraftingIntegration.isAcoUnifiedJobsActive(), aqe$ownExactJobs);
-        long bigJobsLong = AQEDisplayJobCounts.big(hostSnapshot, aqe$ownExactJobs, AcoUnifiedJobs.jobsOn(this));
+        long bigJobsLong = AQEDisplayJobCounts.big(hostSnapshot, aqe$ownExactJobs,
+                Math.max(AcoUnifiedJobs.jobsOn(this), aqe$accountant.bigJobCount()));
         int bigJobs = clampDisplayCount(bigJobsLong);
         // ACO子WindowはBig親Jobの内部実装なので、通常Job件数との二重表示から除外する。
         long combinedJobs = safeDisplayAdd(Math.max(0L, standardJobsLong), bigJobsLong);
@@ -366,8 +376,10 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
         if (aqe$bigHost == null) {
             advancedQuantumEngineering$replaceHost(new CompoundTag(), physicalCapacity);
         }
+        Map<UUID, BigInteger> acoReservations = AcoUnifiedJobs.clusterReservations(this);
         if (aqe$reconciledStructureRevision != aqe$structureRevision
-                || aqe$reconciledCpuRevision != aqe$activeCpuRevision) {
+                || aqe$reconciledCpuRevision != aqe$activeCpuRevision
+                || !acoReservations.equals(aqe$reconciledAcoReservations)) {
             Map<UUID, BigInteger> reservations = new LinkedHashMap<>();
             int exactJobs = 0;
             for (var entry : activeCpus.entrySet()) {
@@ -379,7 +391,11 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
                     if (exact != null) exactJobs++;
                 }
             }
-            aqe$bigHost.reconcile(physicalCapacity, reservations);
+            // ACO's unified jobs run beside the sub-CPUs and reserve the same storage: one ledger, each
+            // job id once, so used + free = physical on both sides.
+            aqe$accountant.reconcile(physicalCapacity, reservations, acoReservations);
+            aqe$bigHost.reconcile(physicalCapacity, aqe$accountant.mergedReservations());
+            aqe$reconciledAcoReservations = acoReservations;
             aqe$ownExactJobs = exactJobs;
             aqe$reconciledStructureRevision = aqe$structureRevision;
             aqe$reconciledCpuRevision = aqe$activeCpuRevision;

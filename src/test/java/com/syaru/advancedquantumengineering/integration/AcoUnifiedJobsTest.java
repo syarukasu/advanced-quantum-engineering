@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.syaru.ae2craftingoptimizer.unified.AcoV5;
 import java.math.BigInteger;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
@@ -37,6 +39,16 @@ class AcoUnifiedJobsTest {
         assertTrue(AcoUnifiedJobs.registerCapacityProvider(provider));
         assertTrue(AcoV5.CAPACITIES.contains(provider));
         assertEquals(huge, AcoV5.CAPACITIES.get(AcoV5.CAPACITIES.indexOf(provider)).apply("qc"));
+    }
+
+    @Test
+    void readsAcoReservationsThroughReflection() {
+        Object cluster = new Object();
+        UUID job = UUID.randomUUID();
+        AcoV5.RESERVATIONS.put(cluster, Map.of(job, BigInteger.TEN.pow(600)));
+
+        assertEquals(Map.of(job, BigInteger.TEN.pow(600)), AcoUnifiedJobs.clusterReservations(cluster));
+        assertTrue(AcoUnifiedJobs.clusterReservations(new Object()).isEmpty());
     }
 
     @Test
