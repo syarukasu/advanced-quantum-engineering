@@ -161,7 +161,15 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
 
     /** Merges the sub-CPU reservations with ACO's unified jobs (API v5), each job id once. */
     @Unique
-    private final BidirectionalClusterAccountant aqe$accountant = new BidirectionalClusterAccountant();
+    private BidirectionalClusterAccountant aqe$accountant;
+
+    @Unique
+    private BidirectionalClusterAccountant aqe$accountant() {
+        if (aqe$accountant == null) {
+            aqe$accountant = new BidirectionalClusterAccountant();
+        }
+        return aqe$accountant;
+    }
 
     /** ACO's reservations at the last reconcile: a change (a job submitted or ended) reconciles again. */
     @Unique
@@ -335,7 +343,7 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
         long standardJobsLong = AQEDisplayJobCounts.standard(hostSnapshot, activeCpus.size(),
                 BigCraftingIntegration.isAcoUnifiedJobsActive(), aqe$ownExactJobs);
         long bigJobsLong = AQEDisplayJobCounts.big(hostSnapshot, aqe$ownExactJobs,
-                Math.max(AcoUnifiedJobs.jobsOn(this), aqe$accountant.bigJobCount()));
+                Math.max(AcoUnifiedJobs.jobsOn(this), aqe$accountant().bigJobCount()));
         int bigJobs = clampDisplayCount(bigJobsLong);
         // ACO子WindowはBig親Jobの内部実装なので、通常Job件数との二重表示から除外する。
         long combinedJobs = safeDisplayAdd(Math.max(0L, standardJobsLong), bigJobsLong);
@@ -394,8 +402,9 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
             }
             // ACO's unified jobs run beside the sub-CPUs and reserve the same storage: one ledger, each
             // job id once, so used + free = physical on both sides.
-            aqe$accountant.reconcile(physicalCapacity, reservations, acoReservations);
-            aqe$bigHost.reconcile(physicalCapacity, aqe$accountant.mergedReservations());
+            var accountant = aqe$accountant();
+            accountant.reconcile(physicalCapacity, reservations, acoReservations);
+            aqe$bigHost.reconcile(physicalCapacity, accountant.mergedReservations());
             aqe$reconciledAcoReservations = acoReservations;
             aqe$ownExactJobs = exactJobs;
             aqe$reconciledStructureRevision = aqe$structureRevision;
