@@ -17,6 +17,7 @@ import com.syaru.advancedquantumengineering.integration.AqePhysicalExecution;
 import com.syaru.advancedquantumengineering.integration.AcoUnifiedJobs;
 import com.syaru.advancedquantumengineering.integration.BidirectionalClusterAccountant;
 import com.syaru.advancedquantumengineering.integration.AqeExactCpuAccess;
+import com.syaru.advancedquantumengineering.integration.AqeClusterFields;
 import appeng.crafting.CraftingPlan;
 import appeng.crafting.execution.CraftingSubmitResult;
 import appeng.api.stacks.KeyCounter;
@@ -379,8 +380,9 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
 
     @Unique
     private void advancedQuantumEngineering$recalculateStorageState() {
+        aqe$repairUninitializedFields();
         advancedQuantumEngineering$ensureStructureAggregates();
-        BigInteger physicalCapacity = aqe$cachedPhysicalCapacity;
+        BigInteger physicalCapacity = AqeClusterFields.orZero(aqe$cachedPhysicalCapacity);
 
         if (aqe$bigHost == null) {
             advancedQuantumEngineering$replaceHost(new CompoundTag(), physicalCapacity);
@@ -414,9 +416,9 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
             AQERevisionMetrics.recordHostReconcile();
         }
         this.storage = BigIntegerCapacityMath.saturatedLong(
-                aqe$cachedStorageContributions, AQEConfig.MAX_BIG_INTEGER_BITS);
+                AqeClusterFields.orZero(aqe$cachedStorageContributions), AQEConfig.MAX_BIG_INTEGER_BITS);
         this.storageMultiplier = BigIntegerCapacityMath.saturatedLong(
-                aqe$cachedStorageMultipliers, AQEConfig.MAX_BIG_INTEGER_BITS);
+                AqeClusterFields.orZero(aqe$cachedStorageMultipliers), AQEConfig.MAX_BIG_INTEGER_BITS);
         AQERevisionMetrics.recordHostSnapshotRead();
         aqe$latestHostSnapshot = aqe$bigHost.snapshot(aqe$hostRevision);
         this.remainingStorage = BigIntegerCapacityMath.saturatedLong(
@@ -429,14 +431,15 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
     private synchronized void advancedQuantumEngineering$replaceHost(
             CompoundTag savedState,
             BigInteger physicalCapacity) {
+        aqe$repairUninitializedFields();
         AQEHostOwnerToken owner = new AQEHostOwnerToken(
                 ++aqe$hostGeneration,
                 advancedQuantumEngineering$lifecycleOwner());
         AQEBigCraftingHost replacement = BigCraftingIntegration.createHost(
                 owner,
                 this,
-                physicalCapacity,
-                savedState);
+                AqeClusterFields.orZero(physicalCapacity),
+                savedState == null ? new CompoundTag() : savedState);
         AQEHostRegistration replacementRegistration = AQEHostRegistration.open(owner, replacement);
         AQEHostRegistration previousRegistration = aqe$hostRegistration;
         aqe$bigHost = replacement;
@@ -516,6 +519,7 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
 
     @Unique
     private synchronized void advancedQuantumEngineering$markStructureDirty() {
+        aqe$repairUninitializedFields();
         // 構造世代を進め、次の参照時だけ容量・加速器を再集計する。
         aqe$structureRevision = nextRevision(aqe$structureRevision);
         aqe$structureDirty = true;
@@ -523,14 +527,23 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
 
     @Unique
     private synchronized void advancedQuantumEngineering$markActiveCpuDirty() {
+        aqe$repairUninitializedFields();
         // CPUの追加・取消後に予約Ledgerを再構築させる。
         aqe$activeCpuRevision = nextRevision(aqe$activeCpuRevision);
     }
 
     @Unique
     private synchronized void advancedQuantumEngineering$ensureStructureAggregates() {
+        aqe$repairUninitializedFields();
         // 構造世代が同じなら、巨大マルチブロックを毎GUI更新で走査しない。
-        if (!aqe$structureDirty && aqe$cachedStructureRevision == aqe$structureRevision) {
+        // 一度も集計していない・集計結果が null の場合は、汚れ印が無くても集計し直す。
+        if (AqeClusterFields.aggregatesReusable(
+                aqe$structureDirty,
+                aqe$cachedStructureRevision,
+                aqe$structureRevision,
+                aqe$cachedPhysicalCapacity,
+                aqe$cachedStorageContributions,
+                aqe$cachedStorageMultipliers)) {
             AQERevisionMetrics.recordCoprocessorHotPathReuse();
             return;
         }
@@ -588,10 +601,34 @@ public abstract class AdvCraftingCPUClusterMixin implements AQEBigIntegerCpuAcce
         AQERevisionMetrics.recordStructureScan();
     }
 
+    /**
+     * Mixin のフィールド初期化子が実行されていない状態（数値 0・参照 null）を、使える値へ戻す。
+     *
+     * <p>世代番号 0 は「初期化子が実行されていない」印。構造世代が 0 なら汚れ印も立て、次の参照で必ず集計する。
+     * 予約の世代も 1 へ進めるので、記録済み世代（0）と食い違い、最初の参照で必ず予約を突き合わせる。</p>
+     */
+    @Unique
+    private void aqe$repairUninitializedFields() {
+        if (aqe$structureRevision == 0L) {
+            aqe$structureRevision = AqeClusterFields.FIRST_REVISION;
+            aqe$structureDirty = true;
+        }
+        aqe$activeCpuRevision = AqeClusterFields.liveRevision(aqe$activeCpuRevision);
+        aqe$hostRevision = AqeClusterFields.liveRevision(aqe$hostRevision);
+        aqe$physicalCapacity = AqeClusterFields.orZero(aqe$physicalCapacity);
+        aqe$availableCapacity = AqeClusterFields.orZero(aqe$availableCapacity);
+        aqe$displayTotal = AqeClusterFields.orZero(aqe$displayTotal);
+        aqe$displayUsed = AqeClusterFields.orZero(aqe$displayUsed);
+        if (aqe$displaySnapshot == null) {
+            aqe$displaySnapshot = BigIntegerCapacitySnapshot.zero();
+        }
+        aqe$reconciledAcoReservations = AqeClusterFields.orEmpty(aqe$reconciledAcoReservations);
+    }
+
     @Unique
     private static long nextRevision(long revision) {
-        // 最大値到達時も0を予約値にせず、1へ戻して世代の無効値を作らない。
-        return revision == Long.MAX_VALUE ? 1L : revision + 1L;
+        // 最大値到達時も0を予約値にせず、1へ戻して世代の無効値を作らない。0から始めても1になる。
+        return AqeClusterFields.nextRevision(revision);
     }
 
     @Unique
