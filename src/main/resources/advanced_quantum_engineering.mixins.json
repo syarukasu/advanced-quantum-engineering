@@ -7,8 +7,10 @@
     "AdvCraftingCPUAccessor",
     "AdvCraftingCPUNameMixin",
     "AdvCraftingCPUClusterMixin",
+    "AdvCraftingExactLogicMixin",
     "CraftingCPURecordAccessor",
     "CraftConfirmMenuMixin",
+    "CraftingServiceAqeClustersMixin",
     "TooltipsMixin"
   ],
   "client": [

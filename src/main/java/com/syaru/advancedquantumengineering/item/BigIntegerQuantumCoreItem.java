@@ -36,7 +36,8 @@ public final class BigIntegerQuantumCoreItem extends BlockItem {
                 "tooltip.advanced_quantum_engineering.big_integer_quantum_core.coprocessors",
                 AQEConfig.getBigIntegerCoreCoprocessors())
                 .withStyle(ChatFormatting.RED));
-        boolean acoActive = BigCraftingIntegration.isAcoBackendActive();
+        boolean acoActive = BigCraftingIntegration.isAcoBackendActive()
+                || BigCraftingIntegration.isAcoUnifiedJobsActive();
         tooltip.add(Component.translatable(
                 acoActive
                         ? "tooltip.advanced_quantum_engineering.big_integer_quantum_core.aco_active"

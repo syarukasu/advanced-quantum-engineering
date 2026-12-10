@@ -23,7 +23,7 @@ public interface AQEBigCraftingHost extends AutoCloseable {
 
     long availableAsSaturatedLong();
 
-    /** Reads all capacity and job counters from one accounting revision. */
+    /** 同一会計世代の容量とジョブ件数を一つの表示用Snapshotへまとめる。 */
     default AQEHostSnapshot snapshot(long revision) {
         BigInteger total = physicalCapacity();
         BigInteger used = reserved();
@@ -33,11 +33,16 @@ public interface AQEBigCraftingHost extends AutoCloseable {
                 total,
                 used,
                 available,
-                0L,
+                Math.max(0L, standardJobCount()),
                 Math.max(0, bigJobCount()),
                 Math.max(0, managedChildJobCount()),
                 used.compareTo(total) > 0,
                 backendId());
+    }
+
+    /** 直近のreconcileで受け取った通常Job（サブCPUで動くAE2/AAEのJob）の件数。未対応なら0。 */
+    default long standardJobCount() {
+        return 0L;
     }
 
     /** ACOが所有するBigInteger親Job数。任意Backendが未対応なら0を返す。 */

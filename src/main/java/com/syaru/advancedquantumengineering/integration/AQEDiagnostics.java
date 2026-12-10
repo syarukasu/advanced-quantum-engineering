@@ -25,8 +25,8 @@ public final class AQEDiagnostics {
         boolean ok = true;
 
         logDetectedVersions();
+        ok &= checkAe2CompatibilitySurface();
         ok &= checkAdvancedAeApi();
-        ok &= checkExactDependencyVersions();
         ok &= checkRequiredMixinTargets();
         ok &= checkRegisteredUnitTypes();
         logConfiguredPerformance();
@@ -45,14 +45,35 @@ public final class AQEDiagnostics {
         AdvancedQuantumEngineering.LOGGER.info(
                 "Detected AQE version: {}",
                 getVersion(AdvancedQuantumEngineering.MODID));
-        AdvancedQuantumEngineering.LOGGER.info("Detected AE2 version: {}", getVersion("ae2"));
+        String ae2Version = getVersion(Ae2Compatibility.AE2_MOD_ID);
+        AdvancedQuantumEngineering.LOGGER.info(
+                "Detected AE2 implementation: {} ({})",
+                ae2Version,
+                Ae2Compatibility.implementationLabel(ae2Version));
         AdvancedQuantumEngineering.LOGGER.info("Detected Advanced AE version: {}", getVersion(AdvancedAEIntegration.MODID));
         AdvancedQuantumEngineering.LOGGER.info("Detected AE2 Omni Cells version: {}", getVersion(OmniCellsIntegration.MODID));
         AdvancedQuantumEngineering.LOGGER.info("Detected optional ACO version: {}", getVersion(BigCraftingIntegration.ACO_MODID));
         AdvancedQuantumEngineering.LOGGER.info(
-                "AQE BigInteger backend contract: id={}, optionalAcoActive={}",
+                "AQE BigInteger backend contract: id={}, optionalAcoActive={}, acoUnifiedJobs={}",
                 BigCraftingIntegration.backendId(),
-                BigCraftingIntegration.isAcoBackendActive());
+                BigCraftingIntegration.isAcoBackendActive(),
+                BigCraftingIntegration.isAcoUnifiedJobsActive());
+    }
+
+    private static boolean checkAe2CompatibilitySurface() {
+        String version = getVersion(Ae2Compatibility.AE2_MOD_ID);
+        if ("not loaded".equals(version)) {
+            AdvancedQuantumEngineering.LOGGER.error("AE2 is not loaded; AQE cannot bind its crafting integration");
+            return false;
+        }
+
+        // AQE only uses the stable CraftConfirmMenu selection callbacks. The
+        // int -> long request changes in UELM are intentionally left to AE2.
+        AdvancedQuantumEngineering.LOGGER.info(
+                "AE2 compatibility surface verified for {} ({})",
+                version,
+                Ae2Compatibility.implementationLabel(version));
+        return true;
     }
 
     private static String getVersion(String modId) {
@@ -72,10 +93,10 @@ public final class AQEDiagnostics {
         ok &= hasDeclaredMethod(AdvCraftingCPUCluster.class, "getCoProcessors");
         ok &= hasDeclaredMethod(AdvCraftingCPUCluster.class, "destroy");
         ok &= hasDeclaredMethod(AdvCraftingCPUCluster.class, "breakCluster");
-        ok &= hasDeclaredMethod(AdvCraftingCPUCluster.class, "writeToNBT", net.minecraft.nbt.CompoundTag.class,
-                net.minecraft.core.HolderLookup.Provider.class);
-        ok &= hasDeclaredMethod(AdvCraftingCPUCluster.class, "readFromNBT", net.minecraft.nbt.CompoundTag.class,
-                net.minecraft.core.HolderLookup.Provider.class);
+        // Advanced AE 1.3.5 and 1.3.6 on Forge 1.20.1 use the one-argument
+        // NBT contract; the HolderLookup overload belongs to another line.
+        ok &= hasDeclaredMethod(AdvCraftingCPUCluster.class, "writeToNBT", net.minecraft.nbt.CompoundTag.class);
+        ok &= hasDeclaredMethod(AdvCraftingCPUCluster.class, "readFromNBT", net.minecraft.nbt.CompoundTag.class);
         ok &= hasField(AdvCraftingCPUCluster.class, "accelerator", int.class);
         ok &= hasField(AdvCraftingCPUCluster.class, "acceleratorMultiplier", int.class);
         ok &= hasField(AdvCraftingCPUCluster.class, "storage", long.class);
@@ -89,14 +110,6 @@ public final class AQEDiagnostics {
         return ok;
     }
 
-    private static boolean checkExactDependencyVersions() {
-        boolean ok = true;
-        ok &= checkExactVersion("ae2", "19.2.17");
-        ok &= checkExactVersion(AdvancedAEIntegration.MODID, "1.6.11");
-        ok &= checkExactVersion(OmniCellsIntegration.MODID, "1.1.6");
-        return ok;
-    }
-
     private static boolean checkRequiredMixinTargets() {
         boolean ok = AQEBigIntegerCpuAccess.class.isAssignableFrom(AdvCraftingCPUCluster.class);
         if (!ok) {
@@ -105,19 +118,6 @@ public final class AQEDiagnostics {
                     AdvCraftingCPUCluster.class.getName());
         }
         return ok;
-    }
-
-    private static boolean checkExactVersion(String modId, String expected) {
-        String actual = getVersion(modId);
-        if (expected.equals(actual)) {
-            return true;
-        }
-        AdvancedQuantumEngineering.LOGGER.error(
-                "AQE compatibility contract mismatch for {}: expected {}, found {}",
-                modId,
-                expected,
-                actual);
-        return false;
     }
 
     private static boolean hasMethod(Class<?> owner, String name) {

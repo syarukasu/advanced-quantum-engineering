@@ -13,6 +13,7 @@ final class LocalBigCraftingHost implements AQEBigCraftingHost {
 
     private BigInteger physicalCapacity;
     private BigInteger standardReserved = BigInteger.ZERO;
+    private long standardJobCount;
     private final BigInteger deferredBackendReserved;
     private final CompoundTag deferredState;
 
@@ -41,6 +42,12 @@ final class LocalBigCraftingHost implements AQEBigCraftingHost {
             total = checked(total.add(amount), "standard reservation total");
         }
         standardReserved = total;
+        standardJobCount = standardJobReservations.size();
+    }
+
+    @Override
+    public synchronized long standardJobCount() {
+        return standardJobCount;
     }
 
     @Override
@@ -63,22 +70,6 @@ final class LocalBigCraftingHost implements AQEBigCraftingHost {
     public synchronized long availableAsSaturatedLong() {
         BigInteger available = available();
         return available.compareTo(LONG_MAX) >= 0 ? Long.MAX_VALUE : available.longValueExact();
-    }
-
-    @Override
-    public synchronized AQEHostSnapshot snapshot(long revision) {
-        BigInteger total = physicalCapacity;
-        BigInteger used = reserved();
-        return new AQEHostSnapshot(
-                revision,
-                total,
-                used,
-                available(),
-                0L,
-                0L,
-                0L,
-                used.compareTo(total) > 0,
-                backendId());
     }
 
     @Override

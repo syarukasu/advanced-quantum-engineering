@@ -24,6 +24,7 @@ repositories {
 
 neoForge {
     version = neo_version
+    addModdingDependenciesTo sourceSets.test
 
     parchment {
         minecraftVersion = parchment_minecraft_version
@@ -91,6 +92,12 @@ dependencies {
     }
 
     annotationProcessor 'org.spongepowered:mixin:0.8.7:processor'
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation files(zipTree(requiredMod('AdvancedAE-1.6.11-1.21.1.jar')).matching {
+        include 'META-INF/jarjar/ae2addonlib-*.jar'
+    })
 
 }
 
@@ -120,3 +127,5 @@ jar {
         ])
     }
 }
+
+test { useJUnitPlatform() }

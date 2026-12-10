@@ -9,7 +9,7 @@ import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 
-/** 1.21.1向けACO 1.5.9のAPI v3がある場合だけReflectionで読み込む。 */
+/** 互換範囲内の任意ACO BigInteger API v3をReflectionで読み込む。 */
 public final class AcoBigCraftingBackend implements AQEBigCraftingBackend {
     private static final int REQUIRED_API_VERSION = 3;
     private static final String API_CLASS =
@@ -104,10 +104,12 @@ public final class AcoBigCraftingBackend implements AQEBigCraftingBackend {
 
     @Override
     public AQEBigCraftingHost create(
-            Object owner,
+            Object lifecycleOwner,
+            Object backendRegistryOwner,
             BigInteger physicalCapacity,
             CompoundTag savedState) {
-        Objects.requireNonNull(owner, "owner");
+        Objects.requireNonNull(lifecycleOwner, "lifecycleOwner");
+        Objects.requireNonNull(backendRegistryOwner, "backendRegistryOwner");
         Object runtime;
         if (AQEBigCraftingHostState.isPresent(savedState)) {
             AQEBigCraftingHostState.Decoded decoded = AQEBigCraftingHostState.decode(savedState);
@@ -119,8 +121,31 @@ public final class AcoBigCraftingBackend implements AQEBigCraftingBackend {
         } else {
             runtime = invoke(createHost, null, physicalCapacity, keyCodec);
         }
-        Object registration = invoke(register, null, owner, runtime);
-        return new Host(owner, runtime, registration, registrationClose, unregister, runtimeMethods);
+        /*
+         * ACO looks up a host with AdvCraftingCPUCluster identity during
+         * submitJob. Register under that real cluster object rather than the
+         * AQE generation token used by AQE's separate lifecycle registry.
+         */
+        Object registration = invoke(register, null, backendRegistryOwner, runtime);
+        return new Host(
+                lifecycleOwner,
+                backendRegistryOwner,
+                runtime,
+                registration,
+                registrationClose,
+                unregister,
+                runtimeMethods);
+    }
+
+    /**
+     * Keeps the pre-owner-split test and integration call shape working.
+     * Older callers used one identity for both lifecycle and ACO lookup.
+     */
+    public AQEBigCraftingHost create(
+            Object owner,
+            BigInteger physicalCapacity,
+            CompoundTag savedState) {
+        return create(owner, owner, physicalCapacity, savedState);
     }
 
     private static Object invoke(Method method, Object target, Object... arguments) {
@@ -148,10 +173,10 @@ public final class AcoBigCraftingBackend implements AQEBigCraftingBackend {
             Method available,
             Method availableAsSaturatedLong,
             Method bigReserved,
+            Method externalReservations,
             Method bigJobCount,
             Method managedChildJobCount,
-            Method save,
-            SnapshotMethods snapshot) {
+            Method save) {
         private RuntimeMethods(Class<?> hostType) throws NoSuchMethodException {
             this(
                     hostType.getMethod("resizePhysicalCapacity", BigInteger.class),
@@ -161,10 +186,10 @@ public final class AcoBigCraftingBackend implements AQEBigCraftingBackend {
                     hostType.getMethod("available"),
                     hostType.getMethod("availableAsSaturatedLong"),
                     hostType.getMethod("bigReserved"),
+                    optionalMethod(hostType, "externalReservations"),
                     optionalMethod(hostType, "bigJobCount"),
                     optionalMethod(hostType, "managedChildJobCount"),
-                    hostType.getMethod("save"),
-                    SnapshotMethods.find(hostType));
+                    hostType.getMethod("save"));
         }
 
         private static Method optionalMethod(Class<?> owner, String name) {
@@ -177,61 +202,27 @@ public final class AcoBigCraftingBackend implements AQEBigCraftingBackend {
         }
     }
 
-    private record SnapshotMethods(
-            Method snapshot,
-            Method physicalCapacity,
-            Method reserved,
-            Method available,
-            Method standardJobCount,
-            Method bigJobCount,
-            Method managedChildJobCount,
-            Method overcommitted,
-            Method backendState,
-            Method activeState) {
-        private static SnapshotMethods find(Class<?> hostType) {
-            try {
-                Class<?> stateType = Class.forName(
-                        "com.syaru.ae2craftingoptimizer.api.big.BigCraftingHostBackendState",
-                        false,
-                        hostType.getClassLoader());
-                Class<?> snapshotType = Class.forName(
-                        "com.syaru.ae2craftingoptimizer.api.big.BigCraftingHostSnapshot",
-                        false,
-                        hostType.getClassLoader());
-                return new SnapshotMethods(
-                        hostType.getMethod("snapshot", long.class, stateType),
-                        snapshotType.getMethod("physicalCapacity"),
-                        snapshotType.getMethod("reserved"),
-                        snapshotType.getMethod("available"),
-                        snapshotType.getMethod("standardJobCount"),
-                        snapshotType.getMethod("bigJobCount"),
-                        snapshotType.getMethod("managedChildJobCount"),
-                        snapshotType.getMethod("overcommitted"),
-                        snapshotType.getMethod("backendState"),
-                        stateType.getMethod("valueOf", String.class));
-            } catch (ReflectiveOperationException unsupportedOlderAco) {
-                return null;
-            }
-        }
-    }
-
     private static final class Host implements AQEBigCraftingHost {
         private final Object owner;
+        private final Object backendRegistryOwner;
         private final Object runtime;
         private final Object registration;
         private final Method registrationClose;
         private final Method unregister;
         private final RuntimeMethods methods;
         private boolean closed;
+        private int standardJobCount;
 
         private Host(
                 Object owner,
+                Object backendRegistryOwner,
                 Object runtime,
                 Object registration,
                 Method registrationClose,
                 Method unregister,
                 RuntimeMethods methods) {
             this.owner = owner;
+            this.backendRegistryOwner = backendRegistryOwner;
             this.runtime = runtime;
             this.registration = registration;
             this.registrationClose = registrationClose;
@@ -247,6 +238,29 @@ public final class AcoBigCraftingBackend implements AQEBigCraftingBackend {
             synchronized (runtime) {
                 invoke(methods.resizePhysicalCapacity(), runtime, physicalCapacity);
                 invoke(methods.replaceExternalReservations(), runtime, standardJobReservations);
+                standardJobCount = standardJobReservations.size();
+            }
+        }
+
+        @Override
+        public long standardJobCount() {
+            synchronized (runtime) {
+                return standardJobCount;
+            }
+        }
+
+        @Override
+        public AQEHostSnapshot snapshot(long revision) {
+            // Issue #33: read reservations and job counts under the same host lock.
+            synchronized (runtime) {
+                AQEHostSnapshot values = AQEBigCraftingHost.super.snapshot(revision);
+                Method reservations = methods.externalReservations();
+                long jobs = reservations == null ? standardJobCount
+                        : ((Map<?, ?>) invoke(reservations, runtime)).size();
+                return new AQEHostSnapshot(revision, values.physicalCapacity(),
+                        values.reserved(), values.available(), jobs,
+                        values.bigJobCount(), values.managedChildJobCount(),
+                        values.overcommitted(), values.backendState());
             }
         }
 
@@ -268,26 +282,6 @@ public final class AcoBigCraftingBackend implements AQEBigCraftingBackend {
         @Override
         public long availableAsSaturatedLong() {
             return ((Number) invoke(methods.availableAsSaturatedLong(), runtime)).longValue();
-        }
-
-        @Override
-        public synchronized AQEHostSnapshot snapshot(long revision) {
-            SnapshotMethods snapshot = methods.snapshot();
-            if (snapshot == null) {
-                return AQEBigCraftingHost.super.snapshot(revision);
-            }
-            Object activeState = invoke(snapshot.activeState(), null, "ACTIVE");
-            Object raw = invoke(snapshot.snapshot(), runtime, revision, activeState);
-            return new AQEHostSnapshot(
-                    revision,
-                    (BigInteger) invoke(snapshot.physicalCapacity(), raw),
-                    (BigInteger) invoke(snapshot.reserved(), raw),
-                    (BigInteger) invoke(snapshot.available(), raw),
-                    ((Number) invoke(snapshot.standardJobCount(), raw)).longValue(),
-                    ((Number) invoke(snapshot.bigJobCount(), raw)).longValue(),
-                    ((Number) invoke(snapshot.managedChildJobCount(), raw)).longValue(),
-                    (boolean) invoke(snapshot.overcommitted(), raw),
-                    ((Enum<?>) invoke(snapshot.backendState(), raw)).name());
         }
 
         @Override
@@ -332,7 +326,7 @@ public final class AcoBigCraftingBackend implements AQEBigCraftingBackend {
                     invoke(registrationClose, registration);
                 } else {
                     // Compatibility with an older API that returned void from register.
-                    invoke(unregister, null, owner);
+                    invoke(unregister, null, backendRegistryOwner);
                 }
                 closed = true;
             }

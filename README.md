@@ -1,3 +1,5 @@
+> AQE 3.0.0 / Minecraft 1.21.1 / NeoForge. ACO 3.0.0 との連携は API v5 を使用します。
+
 # Advanced Quantum Engineering
 
 Advanced Quantum Engineering 2.3.1 adds upgraded Advanced AE Quantum Computer parts that use the original Quantum Computer multiblock system.

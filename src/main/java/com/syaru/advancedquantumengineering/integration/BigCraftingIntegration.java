@@ -11,12 +11,13 @@ import net.neoforged.fml.ModList;
 /** Optional ACO integration loader with no eager reference to ACO classes. */
 public final class BigCraftingIntegration {
     public static final String ACO_MODID = "ae2_crafting_optimizer";
-    public static final String SUPPORTED_ACO_VERSION_RANGE = "[1.5.9,1.6.0)";
+    public static final String SUPPORTED_ACO_VERSION_RANGE = "[1.3.0,4.0.0)";
     private static final String ADAPTER_CLASS =
             "com.syaru.advancedquantumengineering.integration.AcoBigCraftingBackend";
 
     private static volatile boolean initialized;
     private static volatile boolean acoBackendSelected;
+    private static volatile boolean acoUnifiedJobs;
     private static volatile AQEBigCraftingBackend backend = new LocalBackend();
 
     private BigCraftingIntegration() {
@@ -36,7 +37,22 @@ public final class BigCraftingIntegration {
         String installed = ModList.get().getModContainerById(ACO_MODID)
                 .map(container -> container.getModInfo().getVersion().toString())
                 .orElse("unknown");
-        // NeoForgeはneoforge.mods.tomlの任意依存範囲を、ACO導入時だけ検証する。
+        if (AcoUnifiedJobs.available()) {
+            // ACO runs an order of any size itself as one job on a whole quantum computer; the
+            // BigInteger API v3 of ACO 1.x is gone and AQE keeps its local capacity host, whose
+            // exact free storage ACO reads to place its jobs.
+            acoUnifiedJobs = true;
+            boolean capacity = AcoUnifiedJobs.registerCapacityProvider(BigCraftingIntegration::exactFreeStorage);
+            AdvancedQuantumEngineering.LOGGER.info(
+                    "Detected ACO {} with unified job API v{}; AQE uses its local capacity host, "
+                            + "shows ACO's jobs on the quantum computer (exact capacity shared: {})",
+                    installed,
+                    AcoUnifiedJobs.apiVersion(),
+                    capacity);
+            return;
+        }
+
+        // Forge enforces the optional dependency range from mods.toml when ACO is present.
         // The adapter additionally verifies API_VERSION and every reflected method below.
         AdvancedQuantumEngineering.LOGGER.info(
                 "Detected optional ACO {} in supported range {}; validating BigInteger API v3",
@@ -79,16 +95,26 @@ public final class BigCraftingIntegration {
     }
 
     public static AQEBigCraftingHost createHost(
-            Object owner,
+            Object lifecycleOwner,
+            Object backendRegistryOwner,
             BigInteger physicalCapacity,
             CompoundTag savedState) {
-        Objects.requireNonNull(owner, "owner");
+        Objects.requireNonNull(lifecycleOwner, "lifecycleOwner");
+        Objects.requireNonNull(backendRegistryOwner, "backendRegistryOwner");
         Objects.requireNonNull(physicalCapacity, "physicalCapacity");
         CompoundTag safeSaved = savedState == null ? new CompoundTag() : savedState.copy();
         try {
             // Keep fail-fast initialization inside the restore boundary so a
             // bad optional API cannot abort a block entity carrying opaque NBT.
             initialize();
+            if (acoUnifiedJobs && !safeSaved.isEmpty()) {
+                // State of the ACO 1.x backend is not migrated to ACO 2: drop it so the cluster's
+                // capacity is free again instead of being held by a paused host.
+                AdvancedQuantumEngineering.LOGGER.warn(
+                        "Dropping saved ACO 1.x big crafting state (backend={}); ACO's unified jobs do not migrate it",
+                        AQEBigCraftingHostState.safeBackendHint(safeSaved));
+                return backend.create(lifecycleOwner, backendRegistryOwner, physicalCapacity, new CompoundTag());
+            }
             if (!safeSaved.isEmpty() && (!acoBackendSelected || !backend.isAvailable())) {
                 return pausedHost(
                         physicalCapacity,
@@ -97,7 +123,11 @@ public final class BigCraftingIntegration {
                                 ? PausedOpaqueBigCraftingHost.FailureCategory.BACKEND_DISABLED
                                 : PausedOpaqueBigCraftingHost.FailureCategory.ACO_ABSENT);
             }
-            return backend.create(owner, physicalCapacity, safeSaved);
+            return backend.create(
+                    lifecycleOwner,
+                    backendRegistryOwner,
+                    physicalCapacity,
+                    safeSaved);
         } catch (RuntimeException | LinkageError failure) {
             AdvancedQuantumEngineering.LOGGER.error(
                     "Optional BigInteger backend failed; preserving its state in PAUSED opaque host",
@@ -118,6 +148,19 @@ public final class BigCraftingIntegration {
         } catch (RuntimeException | LinkageError failure) {
             return false;
         }
+    }
+
+    /** Whether ACO runs unified jobs (API v5 and later) on quantum computers. */
+    public static boolean isAcoUnifiedJobsActive() {
+        initialize();
+        return acoUnifiedJobs;
+    }
+
+    /** The exact free storage of a quantum computer with a BigInteger core, for ACO; null otherwise. */
+    static BigInteger exactFreeStorage(Object cpu) {
+        return cpu instanceof AQEBigIntegerCpuAccess access && access.aqe$hasBigIntegerQuantumCore()
+                ? access.aqe$getAvailableCraftingCapacity()
+                : null;
     }
 
     public static String backendId() {
@@ -160,7 +203,8 @@ public final class BigCraftingIntegration {
 
         @Override
         public AQEBigCraftingHost create(
-                Object owner,
+                Object lifecycleOwner,
+                Object backendRegistryOwner,
                 BigInteger physicalCapacity,
                 CompoundTag savedState) {
             return new LocalBigCraftingHost(physicalCapacity, savedState);
