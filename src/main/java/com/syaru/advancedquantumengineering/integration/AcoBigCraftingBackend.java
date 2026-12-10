@@ -243,6 +243,13 @@ public final class AcoBigCraftingBackend implements AQEBigCraftingBackend {
         }
 
         @Override
+        public long standardJobCount() {
+            synchronized (runtime) {
+                return standardJobCount;
+            }
+        }
+
+        @Override
         public AQEHostSnapshot snapshot(long revision) {
             // Issue #33: read reservations and job counts under the same host lock.
             synchronized (runtime) {

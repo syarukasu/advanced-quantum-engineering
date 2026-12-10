@@ -29,6 +29,7 @@ final class PausedOpaqueBigCraftingHost implements AQEBigCraftingHost {
     private final BigInteger safeReservedProjection;
     private final String backendHint;
     private BigInteger standardReserved = BigInteger.ZERO;
+    private long standardJobCount;
 
     PausedOpaqueBigCraftingHost(
             BigInteger physicalCapacity,
@@ -57,6 +58,12 @@ final class PausedOpaqueBigCraftingHost implements AQEBigCraftingHost {
             total = total.add(entry.getValue());
         }
         standardReserved = total;
+        standardJobCount = standardJobReservations.size();
+    }
+
+    @Override
+    public synchronized long standardJobCount() {
+        return standardJobCount;
     }
 
     @Override

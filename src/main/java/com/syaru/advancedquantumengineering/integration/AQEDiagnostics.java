@@ -54,9 +54,10 @@ public final class AQEDiagnostics {
         AdvancedQuantumEngineering.LOGGER.info("Detected AE2 Omni Cells version: {}", getVersion(OmniCellsIntegration.MODID));
         AdvancedQuantumEngineering.LOGGER.info("Detected optional ACO version: {}", getVersion(BigCraftingIntegration.ACO_MODID));
         AdvancedQuantumEngineering.LOGGER.info(
-                "AQE BigInteger backend contract: id={}, optionalAcoActive={}",
+                "AQE BigInteger backend contract: id={}, optionalAcoActive={}, acoUnifiedJobs={}",
                 BigCraftingIntegration.backendId(),
-                BigCraftingIntegration.isAcoBackendActive());
+                BigCraftingIntegration.isAcoBackendActive(),
+                BigCraftingIntegration.isAcoUnifiedJobsActive());
     }
 
     private static boolean checkAe2CompatibilitySurface() {

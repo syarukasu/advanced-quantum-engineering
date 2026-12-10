@@ -33,11 +33,16 @@ public interface AQEBigCraftingHost extends AutoCloseable {
                 total,
                 used,
                 available,
-                0L,
+                Math.max(0L, standardJobCount()),
                 Math.max(0, bigJobCount()),
                 Math.max(0, managedChildJobCount()),
                 used.compareTo(total) > 0,
                 backendId());
+    }
+
+    /** 直近のreconcileで受け取った通常Job（サブCPUで動くAE2/AAEのJob）の件数。未対応なら0。 */
+    default long standardJobCount() {
+        return 0L;
     }
 
     /** ACOが所有するBigInteger親Job数。任意Backendが未対応なら0を返す。 */
