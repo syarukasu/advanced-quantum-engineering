@@ -15,13 +15,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *
  * <p>Advanced AE 自身の {@code MixinCraftingService} が {@code updateCPUClusters} の末尾でクラスター集合を
  * 作り直した直後に、取りこぼしたサブクラスのクラスターを加える。優先度を Advanced AE の既定値（1000）より
- * 大きくして後から適用し、同じ末尾で必ず後に動くようにする。集合は Advanced AE の tick・搬入・ジョブ投入と
+ * 小さくして同じ RETURN の手前へ後から挿入する。集合は Advanced AE の tick・搬入・ジョブ投入と
  * CPU 一覧（ACO の API v5 も含む）がそのまま使う。</p>
  *
  * <p>集合は Advanced AE の Mixin が足した {@code @Unique} フィールドなので、{@code @Shadow} では参照せず
  * {@link AqeCpuClusterDiscovery#clusterSet(Object)} が型で引く（衝突で改名された場合も追える）。</p>
  */
-@Mixin(value = CraftingService.class, remap = false, priority = 1500)
+@Mixin(value = CraftingService.class, remap = false, priority = 900)
 public abstract class CraftingServiceAqeClustersMixin {
     @Shadow
     @Final

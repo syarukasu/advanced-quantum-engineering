@@ -117,8 +117,8 @@ public final class AqeCpuClusterDiscovery {
     private static void registerLinks(AdvCraftingCPUCluster cluster, Consumer<CraftingLink> links) {
         for (AdvCraftingCPU cpu : cluster.getActiveCPUs()) {
             ICraftingLink link = cpu.craftingLogic.getLastLink();
-            if (link != null) {
-                links.accept((CraftingLink) link);
+            if (link instanceof CraftingLink craftingLink) {
+                links.accept(craftingLink);
             }
         }
     }

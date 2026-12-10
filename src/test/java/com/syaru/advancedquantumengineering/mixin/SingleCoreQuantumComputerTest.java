@@ -8,7 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import appeng.api.config.Actionable;
 import appeng.api.networking.IGrid;
+import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.AEKey;
+import appeng.api.stacks.GenericStack;
+import appeng.crafting.CraftingLink;
+import appeng.crafting.inv.ListCraftingInventory;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.syaru.advancedquantumengineering.block.BigIntegerQuantumCoreBlock;
 import com.syaru.advancedquantumengineering.block.ExperimentalQuantumCoreBlock;
@@ -29,6 +35,7 @@ import com.syaru.advancedquantumengineering.integration.AQEHostRegistrationRegis
 import com.syaru.advancedquantumengineering.integration.AqeCpuClusterDiscovery;
 import com.syaru.advancedquantumengineering.integration.BigCraftingIntegration;
 import com.syaru.advancedquantumengineering.integration.BigIntegerStorageProvider;
+import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -44,9 +51,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -55,10 +64,15 @@ import net.minecraft.world.level.block.state.StateHolder;
 import net.pedroksl.advanced_ae.common.blocks.AAEAbstractCraftingUnitBlock;
 import net.pedroksl.advanced_ae.common.blocks.AAECraftingUnitBlock;
 import net.pedroksl.advanced_ae.common.blocks.AAECraftingUnitType;
+import net.pedroksl.advanced_ae.common.cluster.AdvCraftingCPU;
 import net.pedroksl.advanced_ae.common.cluster.AdvCraftingCPUCalculator;
 import net.pedroksl.advanced_ae.common.cluster.AdvCraftingCPUCluster;
 import net.pedroksl.advanced_ae.common.definitions.AAEConfig;
 import net.pedroksl.advanced_ae.common.entities.AdvCraftingBlockEntity;
+import net.pedroksl.advanced_ae.common.logic.AdvCraftingCPULogic;
+import net.pedroksl.advanced_ae.common.logic.ElapsedTimeTracker;
+import net.pedroksl.advanced_ae.common.logic.ExecutingCraftingJob;
+import net.pedroksl.advanced_ae.mixins.cpu.MixinCraftingService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -175,6 +189,70 @@ class SingleCoreQuantumComputerTest {
         assertEquals(1, network.aqePass(advancedAeSet));
         assertEquals(Set.of(formed), advancedAeSet);
         assertSame(formed, coreEntity.getCluster());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Core.class)
+    void insertIntoCpusReturnsOutputToStandaloneAqeCore(Core core) throws Exception {
+        AdvCraftingBlockEntity entity = World.create().place(ORIGIN, core.blockEntity, core.block);
+        AdvCraftingCPUCluster cluster = new DeliveryCluster();
+        setField(AdvCraftingBlockEntity.class, entity, "cluster", cluster);
+        AEKey output = AEItemKey.of(Items.STONE);
+        AdvCraftingCPU cpu = activeDeliveryCpu(cluster, output);
+
+        MixinCraftingService service = new MixinCraftingService();
+        setField(MixinCraftingService.class, service, "craftingCPUClusters", Set.of());
+        Set<AdvCraftingCPUCluster> clusters = AqeCpuClusterDiscovery.clusterSet(service);
+        assertEquals(0L, service.insertIntoCpus(output, 3L, Actionable.MODULATE));
+        List<CraftingLink> links = new ArrayList<>();
+        assertEquals(1, AqeCpuClusterDiscovery.collect(new Network().add(entity).grid(), clusters, links::add));
+        assertEquals(List.of(cpu.craftingLogic.getLastLink()), links);
+
+        assertEquals(3L, service.insertIntoCpus(output, 3L, Actionable.SIMULATE));
+        assertEquals(5L, cpu.craftingLogic.getWaitingFor(output));
+        assertEquals(3L, service.insertIntoCpus(output, 3L, Actionable.MODULATE));
+        assertEquals(2L, cpu.craftingLogic.getWaitingFor(output));
+        assertEquals(2L, cpu.finalOutput.amount());
+    }
+
+    private static AdvCraftingCPU activeDeliveryCpu(AdvCraftingCPUCluster cluster, AEKey output) throws Exception {
+        UUID id = UUID.randomUUID();
+        AdvCraftingCPU cpu = new AdvCraftingCPU(cluster, id, 1024L);
+        ExecutingCraftingJob job = allocate(ExecutingCraftingJob.class);
+        ListCraftingInventory waiting = new ListCraftingInventory(key -> { });
+        waiting.insert(output, 5L, Actionable.MODULATE);
+        CompoundTag tag = new CompoundTag();
+        tag.putUUID("craftId", id);
+        tag.putBoolean("req", false);
+        CraftingLink link = new CraftingLink(tag, cpu) {
+            @Override
+            public long insert(AEKey what, long amount, Actionable action) {
+                assertEquals(output, what);
+                return amount;
+            }
+        };
+        setField(ExecutingCraftingJob.class, job, "link", link);
+        setField(ExecutingCraftingJob.class, job, "waitingFor", waiting);
+        setField(ExecutingCraftingJob.class, job, "finalOutput", new GenericStack(output, 5L));
+        setField(ExecutingCraftingJob.class, job, "remainingAmount", 5L);
+        // Seed the tracker without Forge's AEKeyType registry.
+        ElapsedTimeTracker tracker = allocate(ElapsedTimeTracker.class);
+        setField(ElapsedTimeTracker.class, tracker, "completedWorkByType", new Reference2LongOpenHashMap<>());
+        setField(ExecutingCraftingJob.class, job, "timeTracker", tracker);
+        setField(AdvCraftingCPULogic.class, cpu.craftingLogic, "job", job);
+        setField(AdvCraftingCPUCluster.class, cluster, "activeCpus", new HashMap<>(Map.of(id, cpu)));
+        return cpu;
+    }
+
+    private static final class DeliveryCluster extends AdvCraftingCPUCluster {
+        DeliveryCluster() {
+            super(ORIGIN, ORIGIN);
+        }
+
+        @Override
+        public void markDirty() {
+            // No chunk storage in the fixture.
+        }
     }
 
     @ParameterizedTest
@@ -418,7 +496,7 @@ class SingleCoreQuantumComputerTest {
         }
         assertEquals(org.objectweb.asm.Type.getType(appeng.me.service.CraftingService.class), mixin.get("value"));
         assertEquals(Boolean.FALSE, mixin.get("remap"));
-        assertTrue((Integer) mixin.get("priority") > 1000, "must apply after Advanced AE's default-priority mixin");
+        assertTrue((Integer) mixin.get("priority") < 1000, "must insert after Advanced AE at the same RETURN");
         assertEquals(List.of("method=updateCPUClusters", "at.value=TAIL"), injectTargets);
     }
 
@@ -427,6 +505,7 @@ class SingleCoreQuantumComputerTest {
         // 原因の前提：Advanced AE は updateCPUClusters の末尾で getMachines(AdvCraftingBlockEntity.class) を
         // 引き、クラスター集合を advancedAE$advCraftingCPUClusters に持つ。変わったらこの補完も見直す。
         List<String> calls = new ArrayList<>();
+        List<String> machineLookupMethods = new ArrayList<>();
         Map<String, String> fields = new HashMap<>();
         String resource = "/net/pedroksl/advanced_ae/mixins/cpu/MixinCraftingService.class";
         try (InputStream in = SingleCoreQuantumComputerTest.class.getResourceAsStream(resource)) {
@@ -442,19 +521,23 @@ class SingleCoreQuantumComputerTest {
                 @Override
                 public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
                         String[] exceptions) {
-                    if (!"onUpdateCPUClusters".equals(name)) {
-                        return null;
-                    }
                     return new MethodVisitor(Opcodes.ASM9) {
                         @Override
                         public void visitLdcInsn(Object value) {
-                            calls.add("ldc " + value);
+                            if ("onUpdateCPUClusters".equals(name)) {
+                                calls.add("ldc " + value);
+                            }
                         }
 
                         @Override
                         public void visitMethodInsn(int opcode, String owner, String method, String descriptor,
                                 boolean isInterface) {
-                            calls.add(owner + "." + method);
+                            if ("appeng/api/networking/IGrid".equals(owner) && "getMachines".equals(method)) {
+                                machineLookupMethods.add(name);
+                            }
+                            if ("onUpdateCPUClusters".equals(name)) {
+                                calls.add(owner + "." + method);
+                            }
                         }
                     };
                 }
@@ -462,6 +545,7 @@ class SingleCoreQuantumComputerTest {
         }
         assertEquals("Ljava/util/Set<Lnet/pedroksl/advanced_ae/common/cluster/AdvCraftingCPUCluster;>;",
                 fields.get(AqeCpuClusterDiscoveryNames.FIELD));
+        assertEquals(List.of("onUpdateCPUClusters"), machineLookupMethods);
         int lookup = calls.indexOf("appeng/api/networking/IGrid.getMachines");
         assertTrue(lookup > 0, calls::toString);
         assertEquals("ldc Lnet/pedroksl/advanced_ae/common/entities/AdvCraftingBlockEntity;", calls.get(lookup - 1));
