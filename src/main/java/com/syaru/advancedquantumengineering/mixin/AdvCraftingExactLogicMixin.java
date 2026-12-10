@@ -13,6 +13,7 @@ import com.syaru.advancedquantumengineering.integration.AqeExecutionProgress;
 import java.math.BigInteger;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.pedroksl.advanced_ae.common.cluster.AdvCraftingCPU;
 import net.pedroksl.advanced_ae.common.logic.AdvCraftingCPULogic;
@@ -138,7 +139,7 @@ public abstract class AdvCraftingExactLogicMixin implements AqeExactCpuAccess {
     }
 
     @Inject(method = "writeToNBT", at = @At("RETURN"))
-    private void aqe$saveExactJob(CompoundTag owner, CallbackInfo ci) {
+    private void aqe$saveExactJob(CompoundTag owner, HolderLookup.Provider registries, CallbackInfo ci) {
         if (aqe$reservation == null) return;
         owner.putString("aqeExactBytes", aqe$reservation.toString());
         if (aqe$saved != null) {
@@ -148,7 +149,7 @@ public abstract class AdvCraftingExactLogicMixin implements AqeExactCpuAccess {
     }
 
     @Inject(method = "readFromNBT", at = @At("RETURN"))
-    private void aqe$loadExactJob(CompoundTag owner, CallbackInfo ci) {
+    private void aqe$loadExactJob(CompoundTag owner, HolderLookup.Provider registries, CallbackInfo ci) {
         aqe$reservation = null;
         aqe$physical = null;
         aqe$saved = owner.contains("aqePhysicalExecution", 10)

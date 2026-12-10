@@ -776,11 +776,11 @@ class SingleCoreQuantumComputerTest {
         }
 
         void save(CompoundTag data) throws ReflectiveOperationException {
-            invoke("advancedQuantumEngineering$saveBigIntegerHost", data, new CallbackInfo("writeToNBT", false));
+            invoke("advancedQuantumEngineering$saveBigIntegerHost", data, null, new CallbackInfo("writeToNBT", false));
         }
 
         void load(CompoundTag data) throws ReflectiveOperationException {
-            invoke("advancedQuantumEngineering$loadBigIntegerHost", data, new CallbackInfo("readFromNBT", false));
+            invoke("advancedQuantumEngineering$loadBigIntegerHost", data, null, new CallbackInfo("readFromNBT", false));
         }
 
         void breakCluster() throws ReflectiveOperationException {
@@ -794,7 +794,11 @@ class SingleCoreQuantumComputerTest {
         private void invoke(String name, Object... args) throws ReflectiveOperationException {
             Class<?>[] types = new Class<?>[args.length];
             for (int i = 0; i < args.length; i++) {
-                types[i] = args[i] instanceof CompoundTag ? CompoundTag.class : CallbackInfo.class;
+                types[i] = switch (args[i]) {
+                    case null -> HolderLookup.Provider.class;
+                    case CompoundTag ignored -> CompoundTag.class;
+                    default -> CallbackInfo.class;
+                };
             }
             Method handler = AdvCraftingCPUClusterMixin.class.getDeclaredMethod(name, types);
             handler.setAccessible(true);
